@@ -8,7 +8,7 @@ tags = ["旅行", "青森", "弘前", "弘前城", "青森県立美術館"]
 description = "青森旅行3日目は、弘前のねぶたに迎えられて弘前城へ。津軽らーめんを食べ、雨の中、青森県立美術館であおもり犬とシャガールに会いました。"
 
 [cover]
-  image = "/images/aomori-day3/17-kenbi-aomori-ken.webp"
+  image = "/images/aomori-day3/day3-eyecatch.webp"
 +++
 
 ## 朝はゆっくり、海辺をぶらぶら
