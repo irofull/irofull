@@ -1,0 +1,42 @@
+#!/bin/bash
+# pre-commit: コミットに含まれる画像・動画に GPS（位置情報）が残っていたら止める。
+# 検査対象は「これからコミットされる（ステージ済みの）内容」だけ。座標の値は表示しない。
+# 有効化: git config core.hooksPath scripts
+# 迂回（意識して使う場合のみ）: git commit --no-verify
+
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/precommit-gps.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+# 追加(A)・コピー(C)・変更(M)・名前変更(R)のうち、画像・動画の拡張子のものだけ
+git diff --cached --name-only --diff-filter=ACMR -z |
+  grep -zEi '\.(jpe?g|png|webp|gif|avif|heic|heif|mp4|mov|m4v)$' > "$tmp/list"
+
+[ -s "$tmp/list" ] || exit 0
+
+# 作業ツリーではなく、ステージされた中身を取り出して調べる
+n=0
+while IFS= read -r -d '' f; do
+  n=$((n + 1))
+  dir="$tmp/files/$n"
+  mkdir -p "$dir"
+  git show ":$f" > "$dir/$(basename "$f")" 2>/dev/null || exit 1
+  printf '%s\n' "$f" > "$dir/.origname"
+done < "$tmp/list"
+
+python3 "$here/check-gps" "$tmp/files" > "$tmp/result"
+status=$?
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-commit: 位置情報（GPS）の残っている、または検査できない画像・動画があるため、コミットを止めました。" >&2
+  # 一時フォルダ内のパスを、元のファイル名に置き換えて表示
+  grep -v '^調べた数' "$tmp/result" | while IFS= read -r line; do
+    p=${line#*: }
+    orig=$(cat "$(dirname "$p")/.origname" 2>/dev/null)
+    echo "  ${line%%: *}: ${orig:-$p}" >&2
+  done
+  grep '^調べた数' "$tmp/result" >&2
+  echo "GPSを外してから、もう一度 git add してコミットしてください。（意図して通す場合のみ --no-verify）" >&2
+  exit 1
+fi
+exit 0

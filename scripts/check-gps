@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""画像・動画のメタデータだけを見て、GPS（位置情報）が残っているファイルを調べる。
+
+使い方:
+    scripts/check-gps                  static/ と public/ をまとめて調べる
+    scripts/check-gps PATH [PATH ...]  指定したファイル／フォルダだけ調べる
+
+出力は「あり／なし／検査不能」と件数だけ。座標の値は出力しない。
+ファイルは一切変更しない（読み取り専用）。
+
+終了コード: 0 = GPSなし / 1 = GPSあり / 2 = 検査不能のファイルあり（GPSありが無い場合）
+"""
+import os
+import re
+import struct
+import subprocess
+import sys
+
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+VIDEO_EXT = {".mp4", ".mov", ".m4v"}
+# Pillow では読めない形式。「なし」と偽らず、検査不能として数える。
+UNSUPPORTED_EXT = {".heic", ".heif"}
+
+XMP_GPS = re.compile(rb"GPS(Latitude|Longitude|Position)|exif:GPS", re.I)
+XMP_PACKET = re.compile(rb"<x:xmpmeta.*?</x:xmpmeta>", re.S)
+MOOV_GPS = re.compile(rb"\xa9xyz|ISO6709|location\.|loci|GPSCoordinates")
+MOOV_READ_LIMIT = 8_000_000  # moov（メタデータ部分）だけ。映像データ本体は読まない
+
+
+def image_has_gps(path):
+    from PIL import Image  # 画像を調べるときだけ必要
+
+    with Image.open(path) as im:
+        exif = im.getexif()
+        if 0x8825 in exif or exif.get_ifd(0x8825):  # GPS IFD
+            return True
+        for key in ("xmp", "XML:com.adobe.xmp"):
+            value = im.info.get(key)
+            if value:
+                value = value if isinstance(value, bytes) else value.encode("utf-8", "ignore")
+                if XMP_GPS.search(value):
+                    return True
+    # 画像ファイル先頭のメタデータ領域にあるXMPパケットだけを見る
+    with open(path, "rb") as f:
+        head = f.read(262144)
+    packet = XMP_PACKET.search(head)
+    return bool(packet and XMP_GPS.search(packet.group(0)))
+
+
+def _boxes(f, start, end):
+    pos = start
+    while pos + 8 <= end:
+        f.seek(pos)
+        header = f.read(8)
+        if len(header) < 8:
+            return
+        size, kind = struct.unpack(">I4s", header)
+        header_len = 8
+        if size == 1:
+            size = struct.unpack(">Q", f.read(8))[0]
+            header_len = 16
+        elif size == 0:
+            size = end - pos
+        if size < header_len:
+            return
+        yield kind, pos + header_len, pos + size
+        pos += size
+
+
+def video_has_gps(path):
+    total = os.path.getsize(path)
+    with open(path, "rb") as f:
+        for kind, start, end in _boxes(f, 0, total):
+            if kind == b"moov":
+                f.seek(start)
+                data = f.read(min(end - start, MOOV_READ_LIMIT))
+                return bool(MOOV_GPS.search(data))
+    raise ValueError("moov not found")
+
+
+def classify(path):
+    """'あり' / 'なし' / '検査不能' のいずれかを返す。値は返さない。"""
+    ext = os.path.splitext(path)[1].lower()
+    try:
+        if ext in IMAGE_EXT:
+            return "あり" if image_has_gps(path) else "なし"
+        if ext in VIDEO_EXT:
+            return "あり" if video_has_gps(path) else "なし"
+    except Exception:
+        return "検査不能"
+    return "検査不能"  # UNSUPPORTED_EXT など
+
+
+def is_media(path):
+    ext = os.path.splitext(path)[1].lower()
+    return ext in IMAGE_EXT or ext in VIDEO_EXT or ext in UNSUPPORTED_EXT
+
+
+def collect(targets):
+    files = []
+    for target in targets:
+        if os.path.isdir(target):
+            for root, _dirs, names in os.walk(target):
+                files += [os.path.join(root, n) for n in sorted(names)]
+        elif os.path.exists(target):
+            files.append(target)
+        else:
+            print(f"見つかりません: {target}", file=sys.stderr)
+    return sorted(set(p for p in files if is_media(p)))
+
+
+def main(argv):
+    if argv:
+        targets = argv
+    else:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
+        ).stdout.strip() or os.getcwd()
+        targets = [os.path.join(top, "static"), os.path.join(top, "public")]
+
+    files = collect(targets)
+    counts = {"あり": 0, "なし": 0, "検査不能": 0}
+    for path in files:
+        result = classify(path)
+        counts[result] += 1
+        if result != "なし":  # 問題のあるものだけ列挙（なし は件数のみ）
+            print(f"{result}: {path}")
+    print(
+        f"調べた数 {len(files)} / GPSあり {counts['あり']} / "
+        f"GPSなし {counts['なし']} / 検査不能 {counts['検査不能']}"
+    )
+    if counts["あり"]:
+        return 1
+    if counts["検査不能"]:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
