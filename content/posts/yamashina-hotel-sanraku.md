@@ -134,11 +134,11 @@ Googleマップで探して、魚晴へ。
 /images/yamashina-sanraku/9E2E.webp | 9E2E
 {{< /gallery >}}
 
-朝から飲める、樽生のワイン。  
-
 {{< gallery cols="1" >}}
 /images/yamashina-sanraku/6B00.webp | 6B00
 {{< /gallery >}}
+
+朝から飲める、樽生のワイン。  
 
 {{< gallery cols="1" ratio="9/16" >}}
 /images/yamashina-sanraku/519A.webp | 519A
