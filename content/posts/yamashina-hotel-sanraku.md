@@ -8,8 +8,7 @@ tags = ["旅行", "京都", "山科", "ホテル山楽", "大浴場"]
 description = "通院に合わせた、母との小さな旅。山科駅前のホテル山楽に泊まり、大浴場、魚晴の釜飯、朝食までの滞在の記録です。"
 
 [cover]
-  # 仮：アイキャッチは CFFC（横）。ファイルを置いたらパスを合わせる
-  image = "/images/yamashina-sanraku/CFFC.webp"
+  image = "/images/yamashina-sanraku/eyecatch.webp"
 +++
 
 3か月に1度、通院に合わせて、母と小さな旅をする。  
